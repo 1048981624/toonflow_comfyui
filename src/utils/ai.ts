@@ -8,7 +8,7 @@ import sharp from "sharp";
 axiosRetry(axios, { retries: 3, retryDelay: () => 200 });
 
 export const text = async (config: OpenAIChatModelOptions = {}) => {
-  const { model, apiKey, baseURL } = await u.getConfig("language");
+  const { model, apiKey, baseURL } = await u.getConfig("text");
   return new OpenAIChatModel({
     apiKey: apiKey ?? "",
     baseURL: baseURL ?? "",
@@ -530,6 +530,7 @@ const generateVideoWithConfig = async (config: VideoConfig, configItem: { model:
 export const generateVideo = async (config: VideoConfig, manufacturer: string) => {
   if (!config.imageBase64 || config.imageBase64.length <= 0) throw new Error("未传图片");
   const configList = await u.getConfig("video", manufacturer);
+  console.log("%c Line:533 🥔 configList", "background:#ea7e5c", configList);
   if (!configList || configList.length === 0) {
     throw new Error("未找到任何视频配置");
   }
