@@ -12,6 +12,8 @@ import other from "./owned/other";
 import gemini from "./owned/gemini";
 import modelScope from "./owned/modelScope";
 import grsai from "./owned/grsai";
+import qwen from "./owned/qwen";
+import comfyui from "./comfyui";
 import { tr } from "zod/locales";
 import formal from "./owned/formal";
 const urlToBase64 = async (url: string): Promise<string> => {
@@ -29,6 +31,8 @@ const modelInstance = {
   runninghub: runninghub,
   // apimart: apimart,
   modelScope,
+  qwen,
+  comfyui,
   other,
   grsai,
   formal,
@@ -37,10 +41,15 @@ const modelInstance = {
 export default async (input: ImageConfig, config: AIConfig) => {
   const { model, apiKey, baseURL, manufacturer } = { ...config };
 
+  console.log("[AI Image] Config:", JSON.stringify({ model, apiKey, baseURL, manufacturer }));
+  console.log("[AI Image] Available manufacturers:", Object.keys(modelInstance));
+
   if (!config || !config?.model || !config?.apiKey || !config?.manufacturer) throw new Error("请检查模型配置是否正确");
 
   const manufacturerFn = modelInstance[manufacturer as keyof typeof modelInstance];
-  if (!manufacturerFn) if (!manufacturerFn) throw new Error("不支持的图片厂商");
+  console.log("[AI Image] Selected manufacturerFn:", manufacturerFn ? "OK" : "NOT FOUND");
+  
+  if (!manufacturerFn) throw new Error(`不支持的图片厂商：${manufacturer}. Available: ${Object.keys(modelInstance).join(", ")}`);
 
   // if (manufacturer !== "other") {
   //   const owned = modelList.find((m) => m.model === model);

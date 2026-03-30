@@ -39,6 +39,12 @@ export default async function startServe(randomPort: Boolean = false) {
   }
   console.log("文件目录:", rootDir);
 
+  // 静态文件服务（包括 ComfyUI 管理页面）
+  const publicDir = path.join(__dirname, '..', 'public');
+  if (fs.existsSync(publicDir)) {
+    app.use(express.static(publicDir));
+  }
+  
   app.use(express.static(rootDir));
 
   app.use(async (req, res, next) => {

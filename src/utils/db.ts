@@ -12,7 +12,9 @@ type TableName = keyof DB & string;
 type RowType<TName extends TableName> = DB[TName];
 
 let dbPath: string;
-if (typeof process.versions?.electron !== "undefined") {
+if (process.env.DB_PATH) {
+  dbPath = process.env.DB_PATH;
+} else if (typeof process.versions?.electron !== "undefined") {
   const { app } = require("electron");
   const userDataDir: string = app.getPath("userData");
   dbPath = path.join(userDataDir, "db.sqlite");

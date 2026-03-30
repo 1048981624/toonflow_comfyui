@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ComfyUI 工作流管理 - ToonFlow</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; }
+    .container { max-width: 1400px; margin: 0 auto; padding: 24px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+    .header h1 { color: #333; }
+    .btn { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    .btn-primary { background: #1890ff; color: white; }
+    .btn-danger { background: #ff4d4f; color: white; }
+    .btn-link { background: none; color: #1890ff; padding: 4px 8px; }
+    .filters { display: flex; gap: 12px; margin-bottom: 16px; }
+    .filters input, .filters select { padding: 8px 12px; border: 1px solid #d9d9d9; border-radius: 4px; }
+    .table { width: 100%; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .table th, .table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #f0f0f0; }
+    .table th { background: #fafafa; font-weight: 600; }
+    .table tr:hover { background: #f5f5f5; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+    .tag-blue { background: #e6f7ff; color: #1890ff; }
+    .tag-green { background: #f6ffed; color: #52c41a; }
+    .tag-orange { background: #fff7e6; color: #fa8c16; }
+    .tag-purple { background: #f9f0ff; color: #722ed1; }
+    .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; }
+    .modal.show { display: flex; align-items: center; justify-content: center; }
+    .modal-content { background: white; border-radius: 8px; width: 700px; max-height: 80vh; overflow: auto; }
+    .modal-header { padding: 16px 24px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center; }
+    .modal-body { padding: 24px; }
+    .modal-footer { padding: 16px 24px; border-top: 1px solid #f0f0f0; text-align: right; }
+    .form-item { margin-bottom: 16px; }
+    .form-item label { display: block; margin-bottom: 8px; font-weight: 500; }
+    .form-item input, .form-item select, .form-item textarea { width: 100%; padding: 8px 12px; border: 1px solid #d9d9d9; border-radius: 4px; }
+    .form-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .message { position: fixed; top: 24px; right: 24px; padding: 12px 24px; border-radius: 4px; color: white; z-index: 2000; }
+    .message-success { background: #52c41a; }
+    .message-error { background: #ff4d4f; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>ComfyUI 工作流管理</h1>
+      <div>
+        <button class="btn btn-primary" onclick="testConnection()">🔌 测试连接</button>
+        <button class="btn btn-primary" onclick="showAddModal()">➕ 新增工作流</button>
+      </div>
+    </div>
+
+    <div class="filters">
+      <input type="text" id="searchText" placeholder="搜索名称..." oninput="loadWorkflows()">
+      <select id="assetTypeFilter" onchange="loadWorkflows()">
+        <option value="all">全部类型</option>
+        <option value="role">角色</option>
+        <option value="scene">场景</option>
+        <option value="props">道具</option>
+        <option value="storyboard">分镜</option>
+      </select>
+      <select id="projectFilter" onchange="loadWorkflows()">
+        <option value="all">全部项目</option>
+        <option value="0">全局</option>
+      </select>
+    </div>
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th>名称</th>
+          <th>类型</th>
+          <th>分辨率 (16:9)</th>
+          <th>步数</th>
+          <th>CFG</th>
+          <th>项目</th>
+          <th>状态</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="workflowTable"></tbody>
+    </table>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal" id="workflowModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modalTitle">新增工作流</h3>
+        <button onclick="closeModal()" style="background:none;border:none;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="workflowForm">
+          <input type="hidden" id="editId">
+          <div class="form-row">
+            <div class="form-item">
+              <label>名称 *</label>
+              <input type="text" id="name" required>
+            </div>
+            <div class="form-item">
+              <label>资产类型 *</label>
+              <select id="assetType" required>
+                <option value="role">角色</option>
+                <option value="scene">场景</option>
+                <option value="props">道具</option>
+                <option value="storyboard">分镜</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-item">
+            <label>工作流路径 *</label>
+            <input type="text" id="workflowPath" required placeholder="D:/Comfui2/ComfyUI-aki-v1.4/user/default/workflows/...">
+          </div>
+          <div class="form-item">
+            <label>默认提示词模板</label>
+            <textarea id="defaultPrompt" rows="4" placeholder="可用变量：{artStyle}, {name}, {prompt}, {propCategory}"></textarea>
+          </div>
+          <div class="form-item">
+            <label>负面提示词</label>
+            <textarea id="defaultNegativePrompt" rows="2" placeholder="nsfw, nude, low quality..."></textarea>
+          </div>
+          <div class="form-row">
+            <div class="form-item">
+              <label>分辨率 (16:9) 宽</label>
+              <input type="number" id="defaultWidth16_9" value="1024">
+            </div>
+            <div class="form-item">
+              <label>分辨率 (16:9) 高</label>
+              <input type="number" id="defaultHeight16_9" value="576">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-item">
+              <label>分辨率 (9:16) 宽</label>
+              <input type="number" id="defaultWidth9_16" value="576">
+            </div>
+            <div class="form-item">
+              <label>分辨率 (9:16) 高</label>
+              <input type="number" id="defaultHeight9_16" value="1024">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-item">
+              <label>采样步数</label>
+              <input type="number" id="defaultSteps" value="9" min="1" max="100">
+            </div>
+            <div class="form-item">
+              <label>CFG</label>
+              <input type="number" id="defaultCfg" value="1.0" step="0.1" min="0.1" max="20">
+            </div>
+            <div class="form-item">
+              <label>所属项目</label>
+              <select id="projectId">
+                <option value="0">全局</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-item">
+            <label>状态</label>
+            <select id="isEnabled">
+              <option value="1">🟢 启用</option>
+              <option value="0">🔴 禁用</option>
+            </select>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="handleSubmit()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="message"></div>
+
+  <script>
+    const API_BASE = window.location.origin;
+
+    async function loadWorkflows() {
+      const searchText = document.getElementById('searchText').value;
+      const assetTypeFilter = document.getElementById('assetTypeFilter').value;
+      const projectFilter = document.getElementById('projectFilter').value;
+
+      let params = new URLSearchParams();
+      if (assetTypeFilter !== 'all') params.append('assetType', assetTypeFilter);
+      if (projectFilter !== 'all') params.append('projectId', projectFilter);
+
+      try {
+        const res = await fetch(`${API_BASE}/api/comfyui/workflows?${params}`);
+        const data = await res.json();
+        const workflows = data.data || [];
+
+        const tbody = document.getElementById('workflowTable');
+        tbody.innerHTML = workflows.filter(w => !searchText || w.name.toLowerCase().includes(searchText.toLowerCase())).map(w => `
+          <tr>
+            <td>${escapeHtml(w.name)}</td>
+            <td><span class="tag tag-${getAssetTypeColor(w.assetType)}">${getAssetTypeText(w.assetType)}</span></td>
+            <td>${w.defaultWidth16_9}×${w.defaultHeight16_9}</td>
+            <td>${w.defaultSteps}</td>
+            <td>${w.defaultCfg}</td>
+            <td>${w.projectId === 0 ? '全局' : '项目' + w.projectId}</td>
+            <td>${w.isEnabled ? '🟢 启用' : '🔴 禁用'}</td>
+            <td>
+              <button class="btn btn-link" onclick="showEditModal(${w.id})">✏️ 编辑</button>
+              <button class="btn btn-link" style="color:#ff4d4f" onclick="deleteWorkflow(${w.id})">🗑️ 删除</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (error) {
+        showMessage('加载失败：' + error.message, 'error');
+      }
+    }
+
+    function showAddModal() {
+      document.getElementById('modalTitle').textContent = '新增工作流';
+      document.getElementById('editId').value = '';
+      document.getElementById('workflowForm').reset();
+      document.getElementById('defaultWidth16_9').value = 1024;
+      document.getElementById('defaultHeight16_9').value = 576;
+      document.getElementById('defaultWidth9_16').value = 576;
+      document.getElementById('defaultHeight9_16').value = 1024;
+      document.getElementById('defaultSteps').value = 9;
+      document.getElementById('defaultCfg').value = 1.0;
+      document.getElementById('projectId').value = 0;
+      document.getElementById('isEnabled').value = 1;
+      document.getElementById('workflowModal').classList.add('show');
+    }
+
+    async function showEditModal(id) {
+      try {
+        const res = await fetch(`${API_BASE}/api/comfyui/workflows/${id}`);
+        const data = await res.json();
+        const w = data.data;
+
+        document.getElementById('modalTitle').textContent = '编辑工作流';
+        document.getElementById('editId').value = w.id;
+        document.getElementById('name').value = w.name;
+        document.getElementById('assetType').value = w.assetType;
+        document.getElementById('workflowPath').value = w.workflowPath;
+        document.getElementById('defaultPrompt').value = w.defaultPrompt || '';
+        document.getElementById('defaultNegativePrompt').value = w.defaultNegativePrompt || '';
+        document.getElementById('defaultWidth16_9').value = w.defaultWidth16_9;
+        document.getElementById('defaultHeight16_9').value = w.defaultHeight16_9;
+        document.getElementById('defaultWidth9_16').value = w.defaultWidth9_16;
+        document.getElementById('defaultHeight9_16').value = w.defaultHeight9_16;
+        document.getElementById('defaultSteps').value = w.defaultSteps;
+        document.getElementById('defaultCfg').value = w.defaultCfg;
+        document.getElementById('projectId').value = w.projectId || 0;
+        document.getElementById('isEnabled').value = w.isEnabled;
+        document.getElementById('workflowModal').classList.add('show');
+      } catch (error) {
+        showMessage('加载失败：' + error.message, 'error');
+      }
+    }
+
+    function closeModal() {
+      document.getElementById('workflowModal').classList.remove('show');
+    }
+
+    async function handleSubmit() {
+      const id = document.getElementById('editId').value;
+      const data = {
+        name: document.getElementById('name').value,
+        assetType: document.getElementById('assetType').value,
+        workflowPath: document.getElementById('workflowPath').value,
+        defaultPrompt: document.getElementById('defaultPrompt').value,
+        defaultNegativePrompt: document.getElementById('defaultNegativePrompt').value,
+        defaultWidth16_9: parseInt(document.getElementById('defaultWidth16_9').value),
+        defaultHeight16_9: parseInt(document.getElementById('defaultHeight16_9').value),
+        defaultWidth9_16: parseInt(document.getElementById('defaultWidth9_16').value),
+        defaultHeight9_16: parseInt(document.getElementById('defaultHeight9_16').value),
+        defaultSteps: parseInt(document.getElementById('defaultSteps').value),
+        defaultCfg: parseFloat(document.getElementById('defaultCfg').value),
+        projectId: parseInt(document.getElementById('projectId').value),
+        isEnabled: parseInt(document.getElementById('isEnabled').value),
+      };
+
+      try {
+        const url = id ? `${API_BASE}/api/comfyui/workflows/${id}` : `${API_BASE}/api/comfyui/workflows`;
+        const method = id ? 'PUT' : 'POST';
+        
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+        
+        const result = await res.json();
+        
+        if (res.ok) {
+          showMessage(id ? '更新成功' : '新增成功', 'success');
+          closeModal();
+          loadWorkflows();
+        } else {
+          showMessage(result.message || '操作失败', 'error');
+        }
+      } catch (error) {
+        showMessage('操作失败：' + error.message, 'error');
+      }
+    }
+
+    async function deleteWorkflow(id) {
+      if (!confirm('确定删除此工作流吗？')) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/comfyui/workflows/${id}`, { method: 'DELETE' });
+        if (res.ok) {
+          showMessage('删除成功', 'success');
+          loadWorkflows();
+        } else {
+          const data = await res.json();
+          showMessage(data.message || '删除失败', 'error');
+        }
+      } catch (error) {
+        showMessage('删除失败：' + error.message, 'error');
+      }
+    }
+
+    async function testConnection() {
+      try {
+        const res = await fetch(`${API_BASE}/api/comfyui/test-connection`);
+        const data = await res.json();
+        
+        if (res.ok) {
+          alert(`✅ ComfyUI 连接成功\n\n服务器地址：${data.data.baseURL}\n状态：${data.data.status}`);
+        } else {
+          alert(`❌ 连接失败\n\n${data.message}`);
+        }
+      } catch (error) {
+        alert(`❌ 连接失败\n\n${error.message}`);
+      }
+    }
+
+    function showMessage(text, type) {
+      const msg = document.getElementById('message');
+      msg.textContent = text;
+      msg.className = 'message message-' + type;
+      setTimeout(() => msg.className = '', 3000);
+    }
+
+    function getAssetTypeColor(type) {
+      const colors = { role: 'blue', scene: 'green', props: 'orange', storyboard: 'purple' };
+      return colors[type] || 'default';
+    }
+
+    function getAssetTypeText(type) {
+      const texts = { role: '角色', scene: '场景', props: '道具', storyboard: '分镜' };
+      return texts[type] || type;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // 初始化
+    loadWorkflows();
+  </script>
+</body>
+</html>

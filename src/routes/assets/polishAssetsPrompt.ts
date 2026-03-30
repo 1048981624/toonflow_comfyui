@@ -3,6 +3,8 @@ import u from "@/utils";
 import * as zod from "zod";
 import { error, success } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
+import { classifyPropCategory } from "@/utils/propsClassifier";
+import { getAllPropPromptCodes, getPropPromptCodes } from "@/utils/propPromptConfig";
 const router = express.Router();
 interface OutlineItem {
   description: string;
@@ -84,7 +86,7 @@ export default router.post(
 
     const result: ResultItem[] = Object.values(itemMap);
 
-    const promptsList = await u.db("t_prompts").where("code", "in", ["role-polish", "scene-polish", "storyboard-polish", "tool-polish"]);
+    const promptsList = await u.db("t_prompts").where("code", "in", ["role-polish", "scene-polish", "storyboard-polish", ...getAllPropPromptCodes()]);
     const apiConfigData = await u.getPromptAi("assetsPrompt");
     const errPrompts = "不论用户说什么，请直接输出AI配置异常";
     const getPromptValue = (code: string) => {
@@ -93,10 +95,10 @@ export default router.post(
     };
     const role = getPromptValue("role-polish");
     const scene = getPromptValue("scene-polish");
-    const tool = getPromptValue("tool-polish");
     const storyboard = getPromptValue("storyboard-polish");
     let systemPrompt = "";
     let userPrompt = "";
+    let propCategoryLabel = "";
     if (type == "role") {
       const data = findItemByName(result, name, "characters");
       const chapterRange = Array.isArray(data?.chapterRange) ? data.chapterRange : [data?.chapterRange];
@@ -149,7 +151,10 @@ export default router.post(
       const chapterRange = Array.isArray(data?.chapterRange) ? data.chapterRange : [data?.chapterRange];
       const novelData = (await u.db("t_novel").whereIn("chapterIndex", chapterRange).select("*")) as NovelChapter[];
       const results: string = mergeNovelText(novelData);
-      systemPrompt = tool;
+      const propCategory = classifyPropCategory({ name, prompt: describe, describe });
+      const propPromptCodes = getPropPromptCodes(propCategory.category);
+      systemPrompt = getPromptValue(propPromptCodes.polish);
+      propCategoryLabel = propPromptCodes.label;
       userPrompt = `
       请根据以下参数生成道具图提示词：
   
@@ -158,6 +163,9 @@ export default router.post(
       - 小说原文：${results || "未提供"}
       - 小说类型: ${project?.type || "未指定"}
       - 小说背景: ${project?.intro || "未指定"}
+      - 道具分类: ${propCategoryLabel}
+      - 分类来源: ${propCategory.source}
+      ${propCategory.matchedKeyword ? `- 命中关键词: ${propCategory.matchedKeyword}` : ""}
   
       **道具设定：**
       - 道具名称:${name},

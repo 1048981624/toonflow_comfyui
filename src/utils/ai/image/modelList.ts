@@ -19,6 +19,13 @@ const modelList: Owned[] = [
     grid: false,
     type: "ti2i",
   },
+  // Qwen / DashScope
+  {
+    manufacturer: "qwen",
+    model: "qwen-image-2.0",
+    grid: true,
+    type: "ti2i",
+  },
   //可灵
   {
     manufacturer: "kling",

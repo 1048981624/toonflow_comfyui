@@ -5,6 +5,8 @@ import { v4 as uuidv4 } from "uuid";
 import { error, success } from "@/lib/responseFormat";
 import { validateFields } from "@/middleware/middleware";
 import sharp from "sharp";
+import { classifyPropCategory } from "@/utils/propsClassifier";
+import { getAllPropPromptCodes, getPropPromptCodes } from "@/utils/propPromptConfig";
 const router = express.Router();
 interface OutlineItem {
   description: string;
@@ -35,9 +37,10 @@ export default router.post(
     name: z.string(),
     base64: z.string().optional().nullable(),
     prompt: z.string(),
+    generationMethod: z.enum(["api", "comfyui"]).optional().default("comfyui"), // 默认使用 ComfyUI
   }),
   async (req, res) => {
-    const { id, type, projectId, base64, prompt, name } = req.body;
+    const { id, type, projectId, base64, prompt, name, generationMethod } = req.body;
 
     //获取风格
     const project = await u.db("t_project").where("id", projectId).select("artStyle", "type", "intro", "videoRatio").first();
@@ -45,7 +48,7 @@ export default router.post(
 
     const promptsList = await u
       .db("t_prompts")
-      .where("code", "in", ["role-generateImage", "scene-generateImage", "storyboard-generateImage", "tool-generateImage"]);
+      .where("code", "in", ["role-generateImage", "scene-generateImage", "storyboard-generateImage", ...getAllPropPromptCodes()]);
     const errPrompts = "不论用户说什么，请直接输出AI配置异常";
     const getPromptValue = (code: string): string => {
       const item = promptsList.find((p) => p.code === code);
@@ -53,11 +56,11 @@ export default router.post(
     };
     const role = getPromptValue("role-generateImage");
     const scene = getPromptValue("scene-generateImage");
-    const tool = getPromptValue("tool-generateImage");
     const storyboard = getPromptValue("storyboard-generateImage");
 
     let systemPrompt = "";
     let userPrompt = "";
+    let propCategoryLabel = "";
     if (type == "role") {
       systemPrompt = role;
       userPrompt = `
@@ -89,12 +92,18 @@ export default router.post(
       `;
     }
     if (type == "props") {
-      systemPrompt = tool;
+      const propCategory = classifyPropCategory({ name, prompt });
+      const propPromptCodes = getPropPromptCodes(propCategory.category);
+      systemPrompt = getPromptValue(propPromptCodes.generate);
+      propCategoryLabel = propPromptCodes.label;
       userPrompt = `
       请根据以下参数生成标准道具图：
 
     **基础参数：**
     - 画风风格: ${project?.artStyle || "未指定"}
+    - 道具分类: ${propCategoryLabel}
+    - 分类来源: ${propCategory.source}
+    ${propCategory.matchedKeyword ? `- 命中关键词: ${propCategory.matchedKeyword}` : ""}
 
     **道具设定：**
     - 名称:${name},
@@ -131,20 +140,42 @@ export default router.post(
 
     const apiConfig = await u.getPromptAi("assetsImage");
     try {
-      const contentStr = await u.ai.image(
-        {
-          systemPrompt,
-          prompt: userPrompt,
-          imageBase64: base64 ? [base64] : [],
-          size: "2K",
-          aspectRatio: project.videoRatio ?? "16:9",
-          taskClass: taskClass,
-          name: name,
-          describe: prompt,
-          projectId: projectId,
-        },
-        apiConfig,
-      );
+      let contentStr: string;
+
+      // 根据生成方式选择不同的生成逻辑
+      if (generationMethod === "comfyui") {
+        // 使用 ComfyUI 生成
+        const comfyuiAdapter = require("@/utils/ai/image/comfyui").default;
+        contentStr = await comfyuiAdapter(
+          {
+            systemPrompt,
+            prompt: userPrompt,
+            imageBase64: base64 ? [base64] : [],
+            aspectRatio: project.videoRatio ?? "16:9",
+            taskClass: taskClass,
+            name: name,
+            describe: prompt,
+            projectId: projectId,
+          },
+          { ...apiConfig, workflowId: undefined } // workflowId 会在 comfyui.ts 中根据 taskClass 自动选择
+        );
+      } else {
+        // 使用 API Key 生成（原有逻辑）
+        contentStr = await u.ai.image(
+          {
+            systemPrompt,
+            prompt: userPrompt,
+            imageBase64: base64 ? [base64] : [],
+            size: "2K",
+            aspectRatio: project.videoRatio ?? "16:9",
+            taskClass: taskClass,
+            name: name,
+            describe: prompt,
+            projectId: projectId,
+          },
+          apiConfig,
+        );
+      }
 
       let insertType;
       const match = contentStr.match(/base64,([A-Za-z0-9+/=]+)/);
